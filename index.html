@@ -134,6 +134,7 @@ function dibujar() {
   h += '<div id="visor"><video id="video" playsinline muted></video><div class="marco"></div></div>' +
     '<button class="btn prim grande" id="btnCam" style="margin-top:8px">📷 Activar cámara</button>' +
     '<p class="mini" id="camMsg">La cámara queda encendida y lee los carnés uno tras otro.</p>' +
+    '<button class="btn grande" id="btnSalir" style="font-size:16px;padding:11px;margin-bottom:8px">✕ Cerrar portería y volver al inicio</button>' +
     '<div id="ultimo"><span class="mini">Esperando el primer carné…</span></div>' +
     '<div class="fila" style="margin:8px 0"><span class="chip ok" id="conteo"></span><span class="chip" id="cola"></span></div>' +
     '<div class="panel"><form id="fCod" class="fila" autocomplete="off" style="flex-wrap:nowrap"><input type="text" id="cod" placeholder="Código (lector QR o digitado)" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" style="text-transform:uppercase;letter-spacing:2px"><button class="btn" type="submit">Registrar</button></form>' +
@@ -142,6 +143,7 @@ function dibujar() {
     '<p class="mini" style="text-align:center;margin-top:20px"><a href="#" id="olvidar">Cerrar sesión en este celular</a></p>';
   $('#app').innerHTML = h;
   $('#btnCam').onclick = function () { stream ? apagarCam() : encenderCam(); };
+  $('#btnSalir').onclick = salir;
   $('#fCod').onsubmit = function (ev) { ev.preventDefault(); var v = $('#cod').value; $('#cod').value = ''; if (v.trim()) { ultimo = ''; procesar(v); } };
   $('#cod').oninput = function () { var c = limpiar(this.value); if (c.length >= 8 && (porCod[c] || anul[c])) { this.value = ''; ultimo = ''; procesar(c); } };
   $('#buscar').oninput = buscar;
@@ -251,6 +253,25 @@ function enviar() {
   });
 }
 
+/** Cierra la portería: apaga la cámara, envía lo pendiente y vuelve a la página principal de la herramienta. */
+function salir() {
+  var irse = function () {
+    apagarCam();
+    var principal = API ? API + '?t=' + encodeURIComponent(TOKEN) : '';
+    try { window.close(); } catch (e) {}
+    // Si el navegador no deja cerrar la pestaña, se abre la página principal en ella.
+    setTimeout(function () { if (principal) location.href = principal; }, 300);
+  };
+  if (!cola.length) return irse();
+  aviso('warn', 'Enviando registros pendientes…', cola.length + ' por enviar');
+  enviar();
+  var intentos = 0, t = setInterval(function () {
+    intentos++;
+    if (!cola.length) { clearInterval(t); irse(); }
+    else if (intentos > 10) { clearInterval(t); if (confirm('Quedan ' + cola.length + ' registro(s) sin enviar (se guardan en este celular y se enviarán al volver a abrir la portería). ¿Salir de todos modos?')) irse(); }
+  }, 600);
+}
+
 /* ---------- Cámara en vivo ---------- */
 var jsQRp = null;
 function conJsQR() {
@@ -287,7 +308,7 @@ function encenderCam() {
 }
 function apagarCam() {
   if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null;
-  $('#visor').style.display = 'none'; $('#btnCam').textContent = '📷 Activar cámara'; $('#btnCam').classList.add('prim');
+  if ($('#visor')) { $('#visor').style.display = 'none'; $('#btnCam').textContent = '📷 Activar cámara'; $('#btnCam').classList.add('prim'); }
 }
 document.addEventListener('visibilitychange', function () { if (document.hidden && stream) apagarCam(); });
 window.addEventListener('beforeunload', function (ev) { if (cola.length) { ev.preventDefault(); ev.returnValue = ''; } });
