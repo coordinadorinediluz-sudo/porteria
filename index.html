@@ -128,6 +128,7 @@ function dibujar() {
   if (D.prueba) h += '<div class="aviso err">MODO DE PRUEBA: el sistema simula ' + esc(D.fecha) + '. Los registros se guardan.</div>';
   if (!D.activo) h += '<div class="aviso err">El control de asistencia no está activado. La coordinación debe fijar la fecha de inicio.</div>';
   else if (!D.esClase) h += '<div class="aviso err">Hoy no es día de clase según el calendario académico.</div>';
+  if (!D.estudiantes.length) h += '<div class="aviso err">El servidor no envió estudiantes para la fecha ' + esc(D.fecha) + '. Revise que los listados estén cargados en Cursos y estudiantes' + (D.prueba ? '' : ' y que la fecha de ingreso de los estudiantes no sea posterior a hoy') + '.</div>';
   h += '<div id="estado" class="aviso"></div>';
   if (coord) h += '<div class="panel fila"><div class="seg">' + [['T', 'Llegada tarde'], ['P', 'Con permiso']].map(function (x) { return '<button data-t="' + x[0] + '" class="' + (tipoCoord === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div><input type="text" id="nota" placeholder="Motivo (opcional)" style="flex:1;min-width:150px"></div>';
   h += '<div id="visor"><video id="video" playsinline muted></video><div class="marco"></div></div>' +
@@ -178,8 +179,29 @@ function procesar(txt) {
   ultimo = c; ultimoT = t;
   var e = porCod[c];
   if (!e && anul[c] && porId[anul[c]]) { var d = porId[anul[c]]; aviso('err', 'Carné anulado', d.nombre + ' · ' + etq(d.curso) + ' · fue reemplazado por uno nuevo. Retenga el carné; si es el estudiante, regístrelo por nombre.'); sonido(false); vibrar([200, 100, 200]); return; }
-  if (!e) { aviso('err', 'Carné no reconocido', c); sonido(false); vibrar([200, 100, 200]); return; }
+  if (!e) { desconocido(c); return; }
   registrar(e);
+}
+/** Código que no está en la lista cargada: se vuelve a pedir la lista al servidor (carnés nuevos o repuestos después de abrir la página). */
+var ultimaRecarga = Date.now();
+function desconocido(c) {
+  var fallo = function () {
+    aviso('err', 'Carné no reconocido', 'Código leído: ' + c + '. No corresponde a ningún estudiante activo. Si es un carné de prueba o fue reemplazado, imprímalo de nuevo desde Comienzo de año › Cursos y estudiantes › Carnés.');
+    sonido(false); vibrar([200, 100, 200]);
+  };
+  if (Date.now() - ultimaRecarga < 15000) return fallo();
+  ultimaRecarga = Date.now();
+  aviso('warn', 'Verificando carné…', c);
+  api('porteria').then(function (r) {
+    actualizarLista(r);
+    var e = porCod[c];
+    if (e) registrar(e); else if (anul[c]) { ultimo = ''; procesar(c); } else fallo();
+  }).catch(fallo);
+}
+function actualizarLista(r) {
+  porCod = {}; porId = {}; anul = r.anulados || {};
+  r.estudiantes.forEach(function (e) { var o = { id: e[0], nombre: e[1], curso: e[2], codigo: e[3] }; porId[o.id] = o; if (o.codigo) porCod[o.codigo] = o; });
+  Object.keys(r.registrados || {}).forEach(function (k) { if (!reg[k]) reg[k] = r.registrados[k]; });
 }
 function registrar(e) {
   if (!e) return;
